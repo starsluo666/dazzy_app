@@ -1,5 +1,6 @@
 import type { DataResponse, ListResponse, MyProviderOrderReview, ProviderOrder, ProviderOrderAfterSalesCase, ProviderOrderAfterSalesCreateType, ProviderOrderPaymentAuthorization, ProviderOrderPaymentSession, ProviderOrderQuote, UserCoupon } from '@/types/api'
 import type { ProviderOrderRenewalOptions, ProviderOrderRenewalSlot } from '@/types/api'
+import type { CancellationPolicy } from '@/types/cancellation'
 import type { BookingDraft } from './bookingDraft'
 import { request, uploadFile } from './http'
 import { toBusinessDateTime } from '@/utils/businessTime'
@@ -22,6 +23,10 @@ export function previewProviderOrder(draft: BookingDraft, couponId?: string | nu
   return request<DataResponse<ProviderOrderQuote>>('/provider-orders/preview/', {
     method: 'POST', data: orderPayload(draft, couponId),
   })
+}
+
+export function getProviderOrderCancellationPolicy() {
+  return request<DataResponse<CancellationPolicy>>('/provider-orders/cancellation-policy/')
 }
 
 export function createProviderOrder(draft: BookingDraft, couponId?: string | null) {

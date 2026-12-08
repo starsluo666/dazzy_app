@@ -21,6 +21,9 @@ const server = http.createServer((req, res) => {
     const errors = [], posts = []
     page.on('pageerror', e => errors.push(e.message))
     const policy = { version: 'cancellation-v1-offline', clauses: ['公交／地铁：20 分钟内扣 30 元，超过扣 80 元，不另加路费。', '费用不叠加，不超过实付金额。有争议请联系客服。'] }
+    const currentPolicy = { version: 'cancellation-v1-before-quote', clauses: ['公交／地铁：20 分钟内扣 25 元，超过扣 80 元，不另加路费。'] }
+    let completeQuote
+    const quoteReady = new Promise(resolve => { completeQuote = resolve })
     const address = { id: 1, name: '测试集合地点', address: '城市中心集合地点', contact_name: '测试用户', contact_gender: 'mr', contact_phone: '13800000000', city_name: '测试城市', is_default: true }
     let order = {
       order_no: 'CANCEL-OFFLINE', status: 'departed', status_label: '已出发', provider_name: '测试达人', provider_avatar_url: null, service_name: '桌球',
@@ -47,11 +50,15 @@ const server = http.createServer((req, res) => {
         } else data = quote
       } else if (url.pathname.endsWith('/CANCEL-OFFLINE/')) data = order
       else if (url.pathname.endsWith('/addresses/')) data = { items: [address] }
-      else if (url.pathname.endsWith('/provider-orders/preview/')) data = {
-        ...order, discount_amount: 1700, payable_amount: 15100, pricing_token: 'OFFLINE-CONSUMPTION-QUOTE',
-        wallet_amount: 5000, external_amount: 10100,
-        pricing_snapshot: { coupon_discount_amount: 1000, wallet_discount_amount: 700, wallet_discount_rate_bps: 9500 },
-        cancellation_policy: policy, route_distance_km: '6.80', route_duration_minutes: 18,
+      else if (url.pathname.endsWith('/provider-orders/cancellation-policy/')) data = currentPolicy
+      else if (url.pathname.endsWith('/provider-orders/preview/')) {
+        await quoteReady
+        data = {
+          ...order, discount_amount: 1700, payable_amount: 15100, pricing_token: 'OFFLINE-CONSUMPTION-QUOTE',
+          wallet_amount: 5000, external_amount: 10100,
+          pricing_snapshot: { coupon_discount_amount: 1000, wallet_discount_amount: 700, wallet_discount_rate_bps: 9500 },
+          cancellation_policy: policy, route_distance_km: '6.80', route_duration_minutes: 18,
+        }
       }
       await route.fulfill({ json: { data } })
     })
@@ -80,7 +87,7 @@ const server = http.createServer((req, res) => {
     assert.equal(posts.length, 2)
     assert.deepEqual(posts[1], { token: quote.token, personal_reason_confirmed: true })
     await page.getByText('本单规则 ›', { exact: true }).click()
-    await page.getByText(policy.clauses[0], { exact: true }).waitFor()
+    await page.locator('.cancellation-card .dz-sheet--visible').getByText(policy.clauses[0].split('：')[1], { exact: true }).waitFor()
     await page.evaluate(() => localStorage.setItem('dazzy-provider-booking-draft-v1', JSON.stringify({ type: 'object', data: {
       providerPublicId: 'provider-offline', providerName: '测试达人', providerRating: '4.9', providerVerified: true,
       services: [], serviceId: 1, serviceName: '桌球', billingType: 'hourly', unitPrice: 7500, durationMinutes: 120,
@@ -88,6 +95,16 @@ const server = http.createServer((req, res) => {
       contactName: '测试用户', contactGender: 'mr', contactPhone: '13800000000', note: '',
     } })))
     await page.goto(`${base}/#/pages/booking/confirm`)
+    const pay = page.locator('.order-footer uni-button')
+    const rulesEntry = page.locator('.booking-rules__entry')
+    await rulesEntry.click()
+    const rules = page.locator('.dz-sheet--visible').filter({ hasText: '服务与取消规则' })
+    await rules.getByText(currentPolicy.clauses[0].split('：')[1], { exact: true }).waitFor()
+    assert.equal(await rules.getByText('我已阅读并同意', { exact: true }).count(), 0, 'Reading early does not confirm the order policy')
+    assert.equal(await pay.getAttribute('disabled'), 'true')
+    completeQuote()
+    await rules.getByText(policy.clauses[0].split('：')[1], { exact: true }).waitFor()
+    await rules.getByText('我已阅读并同意', { exact: true }).click()
     await page.getByText('达人出行方式', { exact: true }).waitFor()
     await page.getByText('余额消费折扣 · 9.5折', { exact: true }).waitFor()
     const feeText = await page.locator('.fee-card').innerText()
@@ -96,15 +113,11 @@ const server = http.createServer((req, res) => {
     assert.match(feeText, /¥151/)
     assert.ok(feeText.indexOf('优惠券') < feeText.indexOf('余额消费折扣'))
     assert.ok(feeText.indexOf('余额消费折扣') < feeText.indexOf('往返交通费'))
-    const pay = page.locator('.order-footer uni-button')
-    assert.equal(await pay.getAttribute('disabled'), 'true')
-    await page.getByText('服务与取消规则 ›', { exact: true }).click()
-    await page.getByText('我已阅读并同意', { exact: true }).click()
     assert.equal(await pay.getAttribute('disabled'), 'true', 'Transport mode is mandatory')
     await page.locator('.cancel-transport__option').filter({ hasText: '公交' }).click()
     assert.equal(await pay.getAttribute('disabled'), 'true', 'Transport change requires consent again')
-    await page.getByText('服务与取消规则 ›', { exact: true }).click()
-    await page.getByText('我已阅读并同意', { exact: true }).click()
+    await rulesEntry.click()
+    await rules.getByText('我已阅读并同意', { exact: true }).click()
     assert.notEqual(await pay.getAttribute('disabled'), 'true')
     if (process.env.TEST_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.TEST_SCREENSHOT_DIR, 'booking-cancellation.png'), fullPage: true, animations: 'disabled' })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)

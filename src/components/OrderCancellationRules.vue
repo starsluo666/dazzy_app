@@ -1,22 +1,62 @@
 <template>
   <view class="cancel-rules">
-    <text class="cancel-rules__intro">费用与退款以本单下单时同意的规则为准</text>
-    <view v-for="(line, index) in policy.clauses || []" :key="index" class="cancel-rules__item">
-      <text class="cancel-rules__number">{{ index + 1 }}</text><text class="cancel-rules__text">{{ line }}</text>
-    </view>
-    <text v-if="!policy.version" class="cancel-rules__text">未支付订单可直接取消；已支付订单请联系客服处理取消或退款。达人责任或服务争议请提交售后，不自动扣违约费用。</text>
-    <text v-if="policy.version" class="cancel-rules__version">规则版本 {{ policy.version }}</text>
+    <text class="cancel-rules__intro">待支付订单可在订单详情直接取消。</text>
+    <template v-if="policy.version">
+      <text class="cancel-rules__section">已支付订单的取消费用</text>
+      <view v-for="stage in stages" :key="stage.title" class="cancel-rules__item">
+        <text class="cancel-rules__title">{{ stage.title }}</text>
+        <text class="cancel-rules__text">{{ stage.text }}</text>
+      </view>
+      <view v-if="notes.length" class="cancel-rules__notes">
+        <text class="cancel-rules__section">扣费、退款与售后</text>
+        <text v-for="line in notes" :key="line" class="cancel-rules__text">{{ line }}</text>
+      </view>
+      <text class="cancel-rules__version">规则版本 {{ policy.version }}</text>
+    </template>
+    <template v-else>
+      <text class="cancel-rules__section">已支付订单</text>
+      <text class="cancel-rules__text">如需取消或退款，请通过订单详情联系客服。涉及达人责任、服务质量或安全问题，可在订单详情申请售后。</text>
+    </template>
   </view>
 </template>
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { CancellationPolicy } from '@/types/cancellation'
-defineProps<{ policy: CancellationPolicy }>()
+
+const props = defineProps<{ policy: CancellationPolicy }>()
+const clauses = computed(() => props.policy.clauses || [])
+const stages = computed(() => clauses.value.flatMap((line) => {
+  const separator = line.indexOf('：')
+  return separator < 0 ? [] : [{ title: line.slice(0, separator), text: line.slice(separator + 1) }]
+}))
+const notes = computed(() => clauses.value.filter((line) => !line.includes('：')))
 </script>
-<style scoped>
-.cancel-rules { padding: 16rpx 4rpx 32rpx; }
-.cancel-rules__intro { display: block; color: #9a5825; background: #fff7ed; padding: 24rpx; border-radius: 20rpx; font-size: 26rpx; line-height: 1.6; margin-bottom: 16rpx; }
-.cancel-rules__item { display: flex; gap: 18rpx; padding: 20rpx 0; border-bottom: 1rpx solid #edf1f2; }
-.cancel-rules__number { flex: 0 0 34rpx; color: #008b92; font-weight: 600; font-size: 28rpx; }
-.cancel-rules__text { font-size: 28rpx; line-height: 1.7; color: #344054; }
-.cancel-rules__version { display: block; margin-top: 24rpx; color: #667085; font-size: 22rpx; overflow-wrap: anywhere; }
+<style lang="scss" scoped>
+@use '../styles/tokens.scss' as *;
+
+.cancel-rules { padding: 12rpx 0 8rpx; }
+.cancel-rules__intro {
+  display: block;
+  margin-bottom: 22rpx;
+  padding: 16rpx 20rpx;
+  border-radius: $dz-radius-sm;
+  color: $dz-brand-deep;
+  background: $dz-brand-soft;
+  font-size: $dz-fs-caption;
+  line-height: 1.6;
+}
+.cancel-rules__section, .cancel-rules__title {
+  display: block;
+  margin-bottom: 6rpx;
+  color: $dz-text-primary;
+  font-weight: $dz-fw-bold;
+  line-height: 1.45;
+}
+.cancel-rules__section { font-size: $dz-fs-body; }
+.cancel-rules__title { font-size: $dz-fs-caption; }
+.cancel-rules__item { padding: 16rpx 0; border-bottom: 1rpx solid $dz-border-subtle; }
+.cancel-rules__text { display: block; color: $dz-text-secondary; font-size: $dz-fs-caption; line-height: 1.65; }
+.cancel-rules__notes { margin-top: 20rpx; }
+.cancel-rules__notes .cancel-rules__text { margin-top: 10rpx; }
+.cancel-rules__version { display: block; margin-top: 16rpx; color: $dz-text-secondary; font-size: $dz-fs-micro; overflow-wrap: anywhere; }
 </style>
